@@ -1,3 +1,4 @@
+import { attachmentArchivePath } from '@core/data/attachments'
 /**
  * Client-side persistence layer for site-transfer endpoints:
  *   POST /admin/api/cms/export
@@ -10,7 +11,7 @@
  * server-side streaming importer. Preview and import return standard JSON
  * envelopes validated with TypeBox via `readEnvelope`.
  */
-
+import { runtimeArchivePath } from '@core/data/bundlePublication'
 import { strFromU8, unzipSync } from 'fflate'
 import type { SiteBundle, BundlePreview, ImportResult, ImportStrategy, ExportRequest, ExportEstimate, ExportSummary, BundleImportSelection } from '@core/data/bundleSchema'
 import { SiteBundleSchema, BundlePreviewSchema, ImportResultSchema, ExportEstimateSchema, ExportSummarySchema } from '@core/data/bundleSchema'
@@ -309,8 +310,23 @@ export function parseSiteBundleArchive(bytes: Uint8Array): SiteBundle | null {
     }
   })
 
+  const attachments = manifest.attachments?.map((file, index) => {
+    const bytes = entries[attachmentArchivePath(index)]
+    if (!bytes || bytes.byteLength !== file.sizeBytes) throw new SiteBundleParseError('Missing private attachment', `/attachments/${index}`)
+    return { ...file, bytesBase64: bytesToBase64(bytes) }
+  })
+  const publication = manifest.publication ? {
+    ...manifest.publication,
+    files: manifest.publication.files.map((file, index) => {
+      const bytes = entries[runtimeArchivePath(index)]
+      if (!bytes || bytes.byteLength !== file.sizeBytes) throw new SiteBundleParseError('Missing published runtime file', `/publication/files/${index}`)
+      return { ...file, bytesBase64: bytesToBase64(bytes) }
+    }),
+  } : undefined
   return parseValue(SiteBundleSchema, {
     ...manifest,
+    ...(publication ? { publication } : {}),
+    ...(attachments ? { attachments } : {}),
     ...(media ? { media } : {}),
   })
 }

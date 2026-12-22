@@ -33,7 +33,9 @@ import React from 'react'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import { readFileSync } from 'fs'
 import { SettingsModal } from '@admin/modals/Settings/SettingsModal'
+import { INSTATIC_VERSION } from '@core/version'
 import { useEditorStore } from '@site/store/store'
+import { cmsAdapter } from '@core/persistence/cms'
 import { makeSite, makePage } from '../fixtures'
 
 // ---------------------------------------------------------------------------
@@ -73,8 +75,20 @@ function openModal(section = 'general', withSite = false) {
   } as Parameters<typeof useEditorStore.setState>[0])
 }
 
-beforeEach(resetStore)
-afterEach(cleanup)
+const originalLoadSite = cmsAdapter.loadSite
+
+beforeEach(() => {
+  resetStore()
+  // Shell tests own their data boundary too: a real request can outlive the
+  // modal and block the next test through the standalone store's load promise.
+  cmsAdapter.loadSite = async () => ({ site: makeSite(), rowSeqs: {}, shellSeq: 0 })
+})
+afterEach(async () => {
+  // Drain the immediate fixture load before restoring the adapter or resetting
+  // the store for the next test. DOM cleanup alone does not settle that load.
+  await act(async () => { cleanup() })
+  cmsAdapter.loadSite = originalLoadSite
+})
 
 // ---------------------------------------------------------------------------
 // 1 — Render gating
@@ -90,6 +104,13 @@ describe('SettingsModal — render gating', () => {
     openModal()
     render(<SettingsModal />)
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  it('shows the running Instatic version in the sidebar footer', () => {
+    openModal()
+    render(<SettingsModal />)
+    expect(INSTATIC_VERSION).toMatch(/^\d+\.\d+\.\d+/)
+    expect(screen.getByText(`Instatic v${INSTATIC_VERSION}`)).not.toBeNull()
   })
 
   it('unmounts cleanly when modal transitions from open to closed', () => {

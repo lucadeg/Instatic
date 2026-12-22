@@ -15,6 +15,7 @@
  *   /admin/api/cms/data/tables/:id/loop-preview   (GET)
  *   /admin/api/cms/data/rows/:id                  (GET, PUT, DELETE)
  *   /admin/api/cms/data/rows/:id/publish          (POST)
+ *   /admin/api/cms/data/rows/:id/published-at     (PATCH)
  *   /admin/api/cms/data/rows/:id/status           (PATCH)
  *   /admin/api/cms/data/rows/:id/author           (PATCH)
  *   /admin/api/cms/data/rows/:id/table            (PATCH)
@@ -30,6 +31,9 @@ import { handleDataMetaRoutes } from './meta'
 import { handleDataSearchRoute } from './search'
 import { handleDataTableRoutes } from './tables'
 import { handleDataRowRoutes } from './rows'
+import { RuntimeScriptBuildError } from '../../../publish/runtime/buildError'
+import { PagePublishError } from '../../../repositories/publish'
+import { jsonResponse } from '../../../http'
 
 export async function handleDataRoutes(
   req: Request,
@@ -37,8 +41,14 @@ export async function handleDataRoutes(
   scope: BranchScope,
   options: CmsHandlerOptions = {},
 ): Promise<Response | null> {
-  return (await handleDataMetaRoutes(req, db, scope))
-    ?? (await handleDataSearchRoute(req, db, scope))
-    ?? (await handleDataTableRoutes(req, db, scope))
-    ?? (await handleDataRowRoutes(req, db, scope, options))
+  try {
+    return (await handleDataMetaRoutes(req, db, scope))
+      ?? (await handleDataSearchRoute(req, db, scope))
+      ?? (await handleDataTableRoutes(req, db, scope, options))
+      ?? (await handleDataRowRoutes(req, db, scope, options))
+  } catch (err) {
+    if (err instanceof PagePublishError) return jsonResponse({ error: err.message }, { status: 409 })
+    if (err instanceof RuntimeScriptBuildError) return jsonResponse({ error: err.message }, { status: 422 })
+    throw err
+  }
 }
